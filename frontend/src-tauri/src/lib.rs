@@ -705,6 +705,21 @@ pub fn run() {
             })
             .expect("Failed to initialize database");
 
+            #[cfg(windows)]
+            if let Some(state) = _app.try_state::<state::AppState>() {
+                let pool = state.db_manager.pool().clone();
+                tauri::async_runtime::spawn(async move {
+                    use database::repositories::setting::SettingsRepository;
+                    if let Ok(Some(config)) = SettingsRepository::get_transcript_config(&pool).await {
+                        if config.provider == "gigaam" {
+                            if let Err(e) = audio::transcription::gigaam::gigaam_ensure_ready().await {
+                                log::warn!("GigaAM startup failed: {e}");
+                            }
+                        }
+                    }
+                });
+            }
+
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
             if let Ok(resource_path) = _app.handle().path().resource_dir() {
@@ -730,6 +745,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            audio::transcription::gigaam::gigaam_ensure_ready,
             start_recording,
             stop_recording,
             is_recording,

@@ -6,6 +6,10 @@ import {
 } from '../../src/lib/transcription-model-readiness';
 
 describe('transcription model readiness', () => {
+  test('checks the local GigaAM server without querying model downloads', () => {
+    expect(getProviderCommands('gigaam')).toEqual({ hasAvailableModels: 'gigaam_ensure_ready' });
+  });
+
   test('uses Whisper commands when Whisper is the configured provider', () => {
     expect(getProviderCommands('localWhisper')).toEqual({
       initialize: 'whisper_init',

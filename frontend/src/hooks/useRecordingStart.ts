@@ -79,30 +79,36 @@ export function useRecordingStart(
   }, []);
 
   // Check the selected local transcription provider, not a hardcoded engine.
-  const checkTranscriptionModelReady = useCallback(async (): Promise<boolean> => {
+  const checkTranscriptionModelReady = useCallback(async (): Promise<boolean | null> => {
+    const provider = await getTranscriptionProvider();
     try {
-      const provider = await getTranscriptionProvider();
       const commands = getProviderCommands(provider);
 
       if (commands) {
-        await invoke(commands.initialize);
+        if (commands.initialize) await invoke(commands.initialize);
         return await invoke<boolean>(commands.hasAvailableModels);
       }
 
       console.error(`Unsupported transcription provider: ${provider}`);
       return false;
     } catch (error) {
+      if (provider === 'gigaam') {
+        toast.error('GigaAM V4 could not start', { description: String(error), duration: 9000 });
+        setStatus(RecordingStatus.IDLE);
+        setIsAutoStarting(false);
+        return null;
+      }
       console.error('Failed to check transcription model status:', error);
       return false;
     }
-  }, [getTranscriptionProvider]);
+  }, [getTranscriptionProvider, setStatus]);
 
   // Check download status for the selected local transcription provider.
   const checkIfModelDownloading = useCallback(async (): Promise<boolean> => {
     try {
       const provider = await getTranscriptionProvider();
       const commands = getProviderCommands(provider);
-      if (!commands) return false;
+      if (!commands?.getAvailableModels) return false;
 
       const models = await invoke<ModelWithStatus[]>(commands.getAvailableModels);
       return hasDownloadingModel(models);
@@ -127,6 +133,7 @@ export function useRecordingStart(
 
       // Check the selected transcription model before starting.
       const modelReady = await checkModelReady();
+      if (modelReady === null) return;
       if (!modelReady) {
         const isDownloading = await checkIfModelDownloading();
         if (isDownloading) {
@@ -219,6 +226,7 @@ export function useRecordingStart(
 
           // Check the selected transcription model before starting.
           const modelReady = await checkModelReady();
+          if (modelReady === null) return;
           if (!modelReady) {
             const isDownloading = await checkIfModelDownloading();
             if (isDownloading) {
@@ -318,6 +326,7 @@ export function useRecordingStart(
 
       // Check the selected transcription model before starting.
       const modelReady = await checkModelReady();
+      if (modelReady === null) return;
       if (!modelReady) {
         const isDownloading = await checkIfModelDownloading();
         if (isDownloading) {

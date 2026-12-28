@@ -3,7 +3,44 @@ use async_trait::async_trait;
 use std::time::Duration;
 
 const BASE: &str = "http://127.0.0.1:8765";
-const OFFLINE: &str = "GigaAM V4 is unavailable. Run gigaam/Start.cmd and wait for startup.";
+// The front-end preflight and the recording worker can arrive concurrently.
+static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[tauri::command]
+pub async fn gigaam_ensure_ready() -> Result<bool, String> {
+    GigaAm::connect().await.map(|_| true)
+}
+
+#[cfg(windows)]
+fn launch() -> Result<std::process::Child, String> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let folder = exe.parent().ok_or("Cannot locate Meetily")?;
+    let script = folder.join("gigaam").join("gigaam_local.py");
+    if !script.is_file() {
+        return Err(
+            "Missing gigaam/gigaam_local.py beside meetily.exe. Restore the GigaAM folder.".into(),
+        );
+    }
+    let log_path = std::env::temp_dir().join("meetily-gigaam-startup.log");
+    let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    Command::new("uv.exe")
+        .current_dir(folder)
+        .args(["run", "--python", "3.11"])
+        .arg(script)
+        .arg("--parent")
+        .arg(std::process::id().to_string())
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .map_err(|e| format!("Could not launch uv.exe. Check that uv is on PATH. {e}"))
+}
+
 pub struct GigaAm(reqwest::Client);
 
 impl GigaAm {
@@ -16,10 +53,28 @@ impl GigaAm {
                 .build()
                 .map_err(|e| e.to_string())?,
         );
+        let _guard = START.lock().await;
         if engine.is_model_loaded().await {
-            Ok(engine)
-        } else {
-            Err(OFFLINE.into())
+            return Ok(engine);
+        }
+        #[cfg(not(windows))]
+        return Err("Start the local GigaAM server on port 8765.".into());
+        #[cfg(windows)]
+        {
+            let mut child = launch()?;
+            let limit = tokio::time::Instant::now() + Duration::from_secs(90);
+            loop {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if engine.is_model_loaded().await {
+                    return Ok(engine);
+                }
+                if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                    return Err(format!("GigaAM exited ({status}). Check %TEMP%/meetily-gigaam-startup.log and port 8765."));
+                }
+                if tokio::time::Instant::now() >= limit {
+                    return Err("GigaAM is still starting. Check %TEMP%/meetily-gigaam-startup.log and retry.".into());
+                }
+            }
         }
     }
 }
@@ -84,6 +139,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires running GigaAM server and GIGAAM_TEST_PCM"]
     async fn russian_speech() {
+        assert!(gigaam_ensure_ready().await.unwrap());
         let bytes = std::fs::read(std::env::var("GIGAAM_TEST_PCM").unwrap()).unwrap();
         let samples = bytes
             .chunks_exact(2)

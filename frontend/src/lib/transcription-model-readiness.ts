@@ -3,12 +3,13 @@ export interface ModelWithStatus {
 }
 
 interface ProviderCommands {
-  initialize: string;
+  initialize?: string;
   hasAvailableModels: string;
-  getAvailableModels: string;
+  getAvailableModels?: string;
 }
 
 const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
+  gigaam: { hasAvailableModels: 'gigaam_ensure_ready' },
   localWhisper: {
     initialize: 'whisper_init',
     hasAvailableModels: 'whisper_has_available_models',

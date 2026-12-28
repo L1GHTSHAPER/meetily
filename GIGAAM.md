@@ -6,7 +6,7 @@ The live recording provider sends 16 kHz mono PCM16 to a loopback-only server on
 
 Follow docs/BUILDING.md for native prerequisites, pnpm 9.15.9 and llama-helper staging. Build the web assets with pnpm build in frontend, then run cargo build -p meetily --features tauri/custom-protocol from the repository root. Copy target/debug/meetily.exe and llama-helper.exe, the bundled ffmpeg.exe (remove the target suffix), the ONNX Runtime DLLs and licenses, frontend/src-tauri/templates, gigaam/ and Launch-GigaAM.cmd into one folder.
 
-Run Launch-GigaAM.cmd and keep its console open. Choose Use GigaAM V4 on the welcome screen or select GigaAM under Settings > Transcription. The profile uses com.meetily.gigaam. To stop the server, exit Meetily from the tray. For development, run gigaam/Start.cmd to start the server alone. The stock Whisper and Parakeet options remain available. Summary models need separate configuration. Import and retranscription do not use GigaAM.
+Run meetily.exe directly. On Windows, Meetily starts the local server without a console when GigaAM is selected at launch or a recording requires it. If startup fails, check %TEMP%/meetily-gigaam-startup.log and ensure uv.exe is on PATH. Choose Use GigaAM V4 on the welcome screen or select GigaAM under Settings > Transcription. The profile uses com.meetily.gigaam. To stop the server, exit Meetily from the tray. For development, run gigaam/Start.cmd to start the server alone. The stock Whisper and Parakeet options remain available. Summary models need separate configuration. Import and retranscription do not use GigaAM.
 
 ## Test
 

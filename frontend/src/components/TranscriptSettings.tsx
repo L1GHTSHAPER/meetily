@@ -138,8 +138,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
                             {uiProvider === 'gigaam' && (
                                 <p className="text-sm text-muted-foreground">
-                                    Start gigaam/Start.cmd before recording. Keep the local server running
-                                    on 127.0.0.1:8765. Live recording only.
+                                    GigaAM starts automatically on this computer. Live recording only.
                                 </p>
                             )}
                             {uiProvider !== 'gigaam' && uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && (

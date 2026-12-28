@@ -2,7 +2,7 @@
 # requires-python = ">=3.11,<3.13"
 # dependencies = ["sherpa-onnx==2.0.4", "numpy", "fastapi", "uvicorn"]
 # ///
-import subprocess, sys, time
+import sys
 import hashlib, shutil, tarfile, threading, urllib.request, tempfile
 from pathlib import Path
 import numpy as np
@@ -57,15 +57,24 @@ def pcm(data: bytes = Body(media_type="application/octet-stream")):
 
 if __name__ == "__main__":
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8765, access_log=False))
-    if "--desktop" in sys.argv:
-        def desktop():
-            while not server.started:
-                time.sleep(0.1)
+    if "--parent" in sys.argv:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        parent = kernel.OpenProcess(0x00100000, False, int(sys.argv[sys.argv.index("--parent") + 1]))
+        if not parent:
+            sys.exit("Meetily process no longer available")
+
+        def watch_parent():
             try:
-                folder = Path(__file__).resolve().parent.parent
-                subprocess.run([str(folder / "meetily.exe")], cwd=folder,
-                               creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-            finally:
+                kernel.WaitForSingleObject(parent, 0xFFFFFFFF)
                 server.should_exit = True
-        threading.Thread(target=desktop, daemon=True).start()
+            finally:
+                kernel.CloseHandle(parent)
+
+        threading.Thread(target=watch_parent, daemon=True).start()
     server.run()
