@@ -5,7 +5,19 @@ import { OnboardingContainer } from '../OnboardingContainer';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 
 export function WelcomeStep() {
-  const { goNext } = useOnboarding();
+  const { goNext, completeOnboarding } = useOnboarding();
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  async function useLocalServer() {
+    setBusy(true);
+    try {
+      await completeOnboarding(true);
+      window.location.reload();
+    } catch (reason) {
+      setError(String(reason));
+      setBusy(false);
+    }
+  }
 
   const features = [
     {
@@ -53,12 +65,15 @@ export function WelcomeStep() {
         {/* CTA Section */}
         <div className="w-full max-w-xs space-y-3">
           <Button
-            onClick={goNext}
+            disabled={busy} onClick={goNext}
             className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white"
           >
-            Get Started
+            Set up Parakeet
           </Button>
-          <p className="text-xs text-center text-gray-500">Takes less than 3 minutes</p>
+          <Button className="w-full" disabled={busy} onClick={useLocalServer}>
+            {busy ? 'Connecting…' : 'Use GigaAM V4'}
+          </Button>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         </div>
       </div>
     </OnboardingContainer>

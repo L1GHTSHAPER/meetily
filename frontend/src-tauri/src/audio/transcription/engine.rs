@@ -88,6 +88,7 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
 
     // Validate based on provider
     match config.provider.as_str() {
+        "gigaam" => super::gigaam::GigaAm::connect().await.map(|_| ()),
         "localWhisper" => {
             info!("🔍 Validating Whisper model...");
             // Ensure whisper engine is initialized first
@@ -184,6 +185,7 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
 
     // Initialize the appropriate engine based on provider
     match config.provider.as_str() {
+        "gigaam" => Ok(TranscriptionEngine::Provider(Arc::new(super::gigaam::GigaAm::connect().await?))),
         "parakeet" => {
             info!("🦜 Initializing Parakeet transcription engine");
 
