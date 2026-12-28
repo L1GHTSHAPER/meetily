@@ -89,6 +89,12 @@ pub fn configure_windows_audio(host: &cpal::Host) -> Result<Vec<AudioDevice>> {
         }
     }
 
+    let input = host.default_input_device().and_then(|d| d.name().ok());
+    let output = host.default_output_device().and_then(|d| d.name().ok());
+    for device in &mut devices {
+        let default = if device.device_type == DeviceType::Input { &input } else { &output };
+        device.is_default = default.as_ref() == Some(&device.name);
+    }
     debug!("Found {} Windows audio devices", devices.len());
     Ok(devices)
 }

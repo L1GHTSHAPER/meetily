@@ -37,10 +37,15 @@ export interface AudioLevelUpdate {
 interface DeviceSelectionProps {
   selectedDevices: SelectedDevices;
   onDeviceChange: (devices: SelectedDevices) => void;
+  additional?: {
+    inputs: string[];
+    outputs: string[];
+    change: (type: AudioDevice['device_type'], ids: string[]) => void;
+  };
   disabled?: boolean;
 }
 
-export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = false }: DeviceSelectionProps) {
+export function DeviceSelection({ selectedDevices, onDeviceChange, additional, disabled = false }: DeviceSelectionProps) {
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -419,6 +424,53 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
           )}
         </div>
       </div>
+
+      {additional && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) && (
+        <section className="space-y-3 border-t border-gray-200 pt-4">
+          <div>
+            <h4 className="text-sm font-medium">Additional audio sources</h4>
+            <p className="mt-1 text-xs text-gray-500">
+              Selected sources are mixed with the primary devices for both recording and transcription.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {(['Input', 'Output'] as const).map(type => {
+              const input = type === 'Input';
+              const list = input ? inputDevices : outputDevices;
+              const selected = input ? additional.inputs : additional.outputs;
+              const primary = (input ? selectedDevices.micDevice : selectedDevices.systemDevice)
+                ?? list.find(d => d.is_default)?.name;
+              const ids = Array.from(new Set([...list.map(d => d.name), ...selected]))
+                .filter(id => id !== primary || selected.includes(id));
+              return (
+                <fieldset key={type} disabled={disabled || refreshing} className="min-w-0">
+                  <legend className="mb-1 text-xs font-medium text-gray-700">
+                    {input ? 'Microphones' : 'System audio outputs'}
+                  </legend>
+                  <div className="max-h-44 overflow-y-auto rounded-md border bg-white p-2">
+                    {!ids.length && <p className="text-xs text-gray-500">No other devices available</p>}
+                    {ids.map(id => {
+                      const device = list.find(d => d.name === id);
+                      return (
+                        <label key={id} className="flex items-start gap-2 rounded p-1.5 text-xs hover:bg-gray-50">
+                          <input type="checkbox" className="mt-0.5 shrink-0 accent-blue-600"
+                            checked={selected.includes(id)}
+                            onChange={event => additional.change(type, event.target.checked
+                              ? [...selected, id] : selected.filter(item => item !== id))} />
+                          <span className="break-words">{device ? deviceLabel(device) : cachedDeviceLabel(id)}
+                            {!device && <span className="text-amber-700"> (disconnected)</span>}
+                            {primary === id && ' (already primary)'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Info text */}
       <div className="text-xs text-gray-500 space-y-1">

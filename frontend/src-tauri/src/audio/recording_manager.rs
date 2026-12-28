@@ -229,8 +229,15 @@ impl RecordingManager {
         &mut self,
         microphone_device: Option<Arc<AudioDevice>>,
         system_device: Option<Arc<AudioDevice>>,
-        auto_save: bool,
+        prefs: &super::recording_preferences::RecordingPreferences,
     ) -> std::result::Result<mpsc::UnboundedReceiver<AudioChunk>, RecordingStartError> {
+        let auto_save = prefs.auto_save;
+        #[cfg(windows)]
+        let extra = super::windows_mix::additional_devices(
+            prefs, microphone_device.as_deref(), system_device.as_deref()
+        );
+        #[cfg(windows)]
+        self.state.multiple_sources.store(!extra.is_empty(), std::sync::atomic::Ordering::Release);
         info!("Starting recording manager (auto_save: {})", auto_save);
 
         // Set up transcription channel
@@ -288,6 +295,12 @@ impl RecordingManager {
         // Start audio streams - they send RAW unmixed chunks to pipeline for mixing
         // Pipeline handles mixing and distribution to both recording and transcription
         if let Err(e) = self.stream_manager.start_streams(microphone_device.clone(), system_device.clone(), None).await {
+            self.cleanup_without_save().await;
+            return Err(e.into());
+        }
+
+        #[cfg(windows)]
+        if let Err(e) = self.stream_manager.start_additional(extra).await {
             self.cleanup_without_save().await;
             return Err(e.into());
         }

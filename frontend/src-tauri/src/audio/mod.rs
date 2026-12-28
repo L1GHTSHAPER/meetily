@@ -1,5 +1,7 @@
 // src/audio/mod.rs
 pub mod audio_processing;
+#[cfg(windows)]
+mod windows_mix;
 pub mod decoder;
 pub mod encode;
 pub mod ffmpeg;

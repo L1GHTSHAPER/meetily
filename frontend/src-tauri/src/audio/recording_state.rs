@@ -102,6 +102,8 @@ pub struct RecordingState {
     #[cfg(target_os = "linux")]
     pub(crate) capture_cancel: Mutex<Arc<AtomicBool>>,
     // Core recording state
+    #[cfg(windows)]
+    pub(super) multiple_sources: AtomicBool,
     is_recording: AtomicBool,
     is_paused: AtomicBool,
 
@@ -136,6 +138,8 @@ impl RecordingState {
         Arc::new(Self {
             #[cfg(target_os = "linux")]
             capture_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            #[cfg(windows)]
+            multiple_sources: AtomicBool::new(false),
             is_recording: AtomicBool::new(false),
             is_paused: AtomicBool::new(false),
             microphone_device: Mutex::new(None),
@@ -412,6 +416,8 @@ impl Default for RecordingState {
         Self {
             #[cfg(target_os = "linux")]
             capture_cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+            #[cfg(windows)]
+            multiple_sources: AtomicBool::new(false),
             is_recording: AtomicBool::new(false),
             is_paused: AtomicBool::new(false),
             microphone_device: Mutex::new(None),

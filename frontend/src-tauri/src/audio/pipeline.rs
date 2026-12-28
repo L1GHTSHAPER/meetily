@@ -418,6 +418,8 @@ impl ProfessionalAudioMixer {
 /// Simplified audio capture without broadcast channels
 #[derive(Clone)]
 pub struct AudioCapture {
+    #[cfg(windows)]
+    source_clock: Arc<std::sync::Mutex<super::windows_mix::SourceClock>>,
     device: Arc<AudioDevice>,
     state: Arc<RecordingState>,
     sample_rate: u32,        // Original device sample rate
@@ -597,6 +599,8 @@ impl AudioCapture {
             state,
             sample_rate,
             channels,
+            #[cfg(windows)]
+            source_clock: Default::default(),
             chunk_counter: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             device_type,
             recording_sender,
@@ -623,7 +627,7 @@ impl AudioCapture {
 
     fn process_audio_data_with_timestamp(&self, data: &[f32], timestamp: Option<f64>) {
         // Check if still recording
-        if !self.state.is_recording() || (cfg!(target_os = "linux") && self.state.is_paused()) {
+        if !self.state.is_recording() || (cfg!(any(windows, target_os = "linux")) && self.state.is_paused()) {
             return;
         }
 
@@ -854,6 +858,13 @@ impl AudioCapture {
             timestamp
         });
 
+        #[cfg(windows)]
+        let timestamp = if self.state.multiple_sources.load(std::sync::atomic::Ordering::Acquire) {
+            self.source_clock.lock().unwrap().start(
+                self.state.get_active_recording_duration().unwrap_or(0.0), mono_data.len()
+            )
+        } else { timestamp };
+
         // RAW AUDIO CHUNK: No gain applied - will be mixed and gained downstream
         // Use 48kHz if we resampled, otherwise use original rate
         let audio_chunk = AudioChunk {
@@ -975,6 +986,8 @@ impl PipelineLogStats {
 /// VAD-driven audio processing pipeline
 /// Uses Voice Activity Detection to segment speech in real-time and send only speech to Whisper
 pub struct AudioPipeline {
+    #[cfg(windows)]
+    timeline: super::windows_mix::Timeline,
     receiver: mpsc::UnboundedReceiver<AudioChunk>,
     transcription_sender: mpsc::UnboundedSender<AudioChunk>,
     state: Arc<RecordingState>,
@@ -1058,6 +1071,8 @@ impl AudioPipeline {
             sample_rate,
             chunk_id_counter: 0,
             last_summary_time: std::time::Instant::now(),
+            #[cfg(windows)]
+            timeline: Default::default(),
             log_stats: PipelineLogStats::default(),
             // Initialize professional audio mixing
             ring_buffer,
@@ -1095,6 +1110,13 @@ impl AudioPipeline {
                         self.emit_log_summary(false);
                     }
 
+                    #[cfg(windows)]
+                    if self.state.multiple_sources.load(std::sync::atomic::Ordering::Acquire) {
+                        let start = (chunk.timestamp * self.sample_rate as f64).round() as u64;
+                        self.timeline.push(chunk.device_type, start, &chunk.data);
+                        self.mix_ready(false, chunk.timestamp);
+                        continue;
+                    }
                     #[cfg(target_os = "linux")]
                     self.ring_buffer.add_samples_at(chunk.device_type, chunk.data,
                         (chunk.timestamp * self.sample_rate as f64).round().max(0.0) as u64);
@@ -1115,6 +1137,13 @@ impl AudioPipeline {
     }
 
     fn mix_ready(&mut self, flush: bool, timestamp: f64) {
+        #[cfg(windows)]
+        if self.state.multiple_sources.load(std::sync::atomic::Ordering::Acquire) {
+            while let Some((mic, system, time)) = self.timeline.pop(flush) {
+                self.emit_mixed_window(&mic, &system, time);
+            }
+            return;
+        }
         loop {
             #[cfg(target_os = "linux")]
             let window = self.ring_buffer.extract_aligned(flush);
@@ -1178,6 +1207,10 @@ impl AudioPipeline {
     }
 
     fn flush_remaining_audio(&mut self) -> Result<()> {
+        #[cfg(windows)]
+        if self.state.multiple_sources.load(std::sync::atomic::Ordering::Acquire) {
+            self.mix_ready(true, 0.0);
+        }
         #[cfg(target_os = "linux")]
         self.mix_ready(true, 0.0);
         match self.vad_processor.flush() {

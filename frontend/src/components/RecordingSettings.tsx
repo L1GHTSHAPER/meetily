@@ -14,6 +14,8 @@ export interface RecordingPreferences {
   save_folder: string;
   auto_save: boolean;
   file_format: string;
+  additional_mics?: string[];
+  additional_outputs?: string[];
   preferred_mic_device: string | null;
   preferred_system_device: string | null;
 }
@@ -94,6 +96,8 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
         devices.micDevice !== preferences.preferred_mic_device ? 1 : preferences.device_selection_version[0],
         devices.systemDevice !== preferences.preferred_system_device ? 1 : preferences.device_selection_version[1],
       ],
+      additional_mics: preferences.additional_mics?.filter(id => id !== devices.micDevice),
+      additional_outputs: preferences.additional_outputs?.filter(id => id !== devices.systemDevice),
       preferred_mic_device: devices.micDevice,
       preferred_system_device: devices.systemDevice
     };
@@ -151,7 +155,7 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
       const micDevice = prefs.preferred_mic_device ? cachedDeviceLabel(prefs.preferred_mic_device) : 'Default';
       const systemDevice = prefs.preferred_system_device ? cachedDeviceLabel(prefs.preferred_system_device) : 'Default';
       toast.success("Device preferences saved", {
-        description: `Microphone: ${micDevice}, System Audio: ${systemDevice}`
+        description: `Microphone: ${micDevice}, System Audio: ${systemDevice}. Additional sources: ${(saved.additional_mics?.length ?? 0) + (saved.additional_outputs?.length ?? 0)}`
       });
     } catch (error) {
       console.error('Failed to save recording preferences:', error);
@@ -272,6 +276,14 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
                 systemDevice: preferences.preferred_system_device
               }}
               onDeviceChange={handleDeviceChange}
+              additional={{
+                inputs: preferences.additional_mics ?? [],
+                outputs: preferences.additional_outputs ?? [],
+                change: (type, ids) => savePreferences({
+                  ...preferences,
+                  [type === 'Input' ? 'additional_mics' : 'additional_outputs']: ids,
+                }),
+              }}
               disabled={saving || isRecording}
             />
           </div>

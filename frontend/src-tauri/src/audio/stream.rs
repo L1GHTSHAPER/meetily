@@ -174,6 +174,21 @@ impl AudioStream {
         info!("Creating CPAL stream for device: {}", device.name);
 
         // Get the underlying cpal device and config
+        #[cfg(windows)]
+        let (cpal_device, config) = if state.multiple_sources.load(std::sync::atomic::Ordering::Acquire) {
+            // Never silently substitute the default endpoint for a second selection.
+            use cpal::traits::HostTrait;
+            let host = cpal::host_from_id(cpal::HostId::Wasapi)?;
+            let input = device_type == DeviceType::Microphone;
+            let matches = |d: &cpal::Device| d.name().ok().as_ref() == Some(&device.name);
+            let endpoint = if input { host.input_devices()?.find(matches) } else { host.output_devices()?.find(matches) }
+                .ok_or_else(|| anyhow::anyhow!("Audio device '{}' is disconnected. Check Settings > Recordings.", device.name))?;
+            let config = if input { endpoint.default_input_config()? } else { endpoint.default_output_config()? };
+            (endpoint, config)
+        } else {
+            get_device_and_config(&device).await?
+        };
+        #[cfg(not(windows))]
         let (cpal_device, config) = get_device_and_config(&device).await?;
 
         info!("Audio config - Sample rate: {}, Channels: {}, Format: {:?}",
@@ -678,6 +693,8 @@ impl AudioStream {
 
 /// Audio stream manager for handling multiple streams
 pub struct AudioStreamManager {
+    #[cfg(windows)]
+    additional: Vec<AudioStream>,
     microphone_stream: Option<AudioStream>,
     system_stream: Option<AudioStream>,
     state: Arc<RecordingState>,
@@ -689,10 +706,26 @@ unsafe impl Send for AudioStreamManager {}
 impl AudioStreamManager {
     pub fn new(state: Arc<RecordingState>) -> Self {
         Self {
+            #[cfg(windows)]
+            additional: Vec::new(),
             microphone_stream: None,
             system_stream: None,
             state,
         }
+    }
+
+    #[cfg(windows)]
+    pub async fn start_additional(&mut self, devices: Vec<AudioDevice>) -> Result<()> {
+        for device in devices {
+            let role = if device.device_type == super::devices::DeviceType::Input {
+                DeviceType::Microphone
+            } else {
+                DeviceType::System
+            };
+            let stream = AudioStream::create(Arc::new(device), self.state.clone(), role, None).await?;
+            self.additional.push(stream);
+        }
+        Ok(())
     }
 
     /// Start audio streams for the given devices
@@ -750,6 +783,10 @@ impl AudioStreamManager {
                 }
                 Err(e) => {
                     warn!("⚠️ Failed to create system audio stream: {}", e);
+                    #[cfg(windows)]
+                    if self.state.multiple_sources.load(std::sync::atomic::Ordering::Acquire) {
+                        return Err(e);
+                    }
                     // Don't fail if only system audio fails
                     #[cfg(target_os = "linux")]
                     {
@@ -811,6 +848,10 @@ impl AudioStreamManager {
         }
         let mut errors = Vec::new();
 
+        #[cfg(windows)]
+        for stream in self.additional.drain(..) {
+            if let Err(e) = stream.stop().await { errors.push(e); }
+        }
         // Stop microphone stream
         if let Some(mic_stream) = self.microphone_stream.take() {
             if let Err(e) = mic_stream.stop().await {
@@ -875,6 +916,8 @@ impl AudioStreamManager {
     /// Get stream count
     pub fn active_stream_count(&self) -> usize {
         let mut count = 0;
+        #[cfg(windows)]
+        { count += self.additional.len(); }
         if self.microphone_stream.is_some() {
             count += 1;
         }
@@ -886,12 +929,14 @@ impl AudioStreamManager {
 
     /// Check if any streams are active
     pub fn has_active_streams(&self) -> bool {
-        self.microphone_stream.is_some() || self.system_stream.is_some()
+        self.active_stream_count() != 0
     }
 }
 
 impl Drop for AudioStreamManager {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        for stream in &self.additional { stream.signal_stop_only(); }
         // Drop can't be async, so this is a best-effort signal-only shutdown —
         // it does not wait for capture threads to actually exit. The real,
         // awaited shutdown always happens via an explicit stop_streams().await
